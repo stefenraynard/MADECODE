@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "753775126655",
+    "firebase_url": "https://iotmade-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "iotmade",
+    "storage_bucket": "iotmade.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:753775126655:android:c1ee5e9752492e3ba8f74a",
+        "android_client_info": {
+          "package_name": "com.example.iotmade"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "753775126655-fo7ccv7rs65b1oe04gepeo9jahufsbt7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCfV1SKtW8JPujExcmQbfmMZktto_yBJP4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "753775126655-fo7ccv7rs65b1oe04gepeo9jahufsbt7.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "753775126655-q7lub1skt8enmnuuo6l83pg0ro0fuk0g.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.iotmade"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

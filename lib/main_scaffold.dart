@@ -3,7 +3,9 @@ import 'screens/home_page.dart';
 import 'screens/history_page.dart';
 import 'screens/add_reminder_page.dart';
 import 'models/reminder_model.dart';
-import 'providers/storage_services.dart';
+import 'providers/database_service.dart';
+import 'providers/auth_service.dart';
+import 'screens/register_page.dart';
 
 class MainScaffold extends StatefulWidget {
   const MainScaffold({super.key});
@@ -19,28 +21,124 @@ class _MainScaffoldState extends State<MainScaffold> {
   @override
   void initState() {
     super.initState();
-    _loadReminders();
+    _listenReminders();
   }
 
-  Future<void> _loadReminders() async {
-    final data = await StorageService.getReminders();
-    setState(() {
-      reminders = data;
+  void _listenReminders() {
+    // Stream real-time reminder per-user dari Firebase
+    DatabaseService.remindersStream.listen((data) {
+      if (mounted) {
+        setState(() => reminders = data);
+      }
     });
   }
 
-  void _openAddReminder() async {
-    await Navigator.push(
+  void _openAddReminder() {
+    Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const AddReminderPage()),
     );
-    _loadReminders();
+    // Tidak perlu load manual, stream sudah otomatis update
+  }
+
+  /// Tampilkan profile bottom sheet
+  void _showProfileMenu() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _ProfileMenu(
+        onAddAccount: () {
+          Navigator.pop(ctx);
+          _addAccount();
+        },
+        onSwitchAccount: () {
+          Navigator.pop(ctx);
+          _switchAccount();
+        },
+        onLogout: () {
+          Navigator.pop(ctx);
+          _logout();
+        },
+      ),
+    );
+  }
+
+  /// Tambah akun baru (logout dulu, lalu ke register)
+  void _addAccount() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Tambah Akun'),
+        content: const Text(
+          'Anda akan keluar dari akun saat ini dan diarahkan ke halaman pendaftaran akun baru.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await AuthService.signOut();
+      if (mounted) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const RegisterPage()),
+        );
+      }
+    }
+  }
+
+  /// Ganti akun (logout, lalu ke login)
+  void _switchAccount() async {
+    await AuthService.signOut();
+    // AuthGate akan otomatis navigasi ke LoginPage
+  }
+
+  /// Logout
+  void _logout() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Keluar'),
+        content: const Text('Apakah Anda yakin ingin keluar?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await AuthService.signOut();
+      // AuthGate akan otomatis navigasi ke LoginPage
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomePage(reminders: reminders),
+      HomePage(
+        reminders: reminders,
+        onProfileTap: _showProfileMenu,
+      ),
       const HistoryScreen(),
     ];
 
@@ -131,6 +229,177 @@ class _MainScaffoldState extends State<MainScaffold> {
         child: const Icon(Icons.add, size: 28),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+    );
+  }
+}
+
+// ─── Profile Menu Bottom Sheet ────────────────────────────────────────────────
+
+class _ProfileMenu extends StatelessWidget {
+  final VoidCallback onAddAccount;
+  final VoidCallback onSwitchAccount;
+  final VoidCallback onLogout;
+
+  const _ProfileMenu({
+    required this.onAddAccount,
+    required this.onSwitchAccount,
+    required this.onLogout,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Handle bar
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5E7EB),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // User info
+          Row(
+            children: [
+              // Avatar
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: const Color(0xFF2196F3),
+                child: Text(
+                  AuthService.initials,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AuthService.displayName,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1A1A2E),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      AuthService.email,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 20),
+          const Divider(color: Color(0xFFF3F4F6)),
+          const SizedBox(height: 8),
+
+          // Menu items
+          _MenuItem(
+            icon: Icons.swap_horiz_rounded,
+            color: const Color(0xFF2196F3),
+            label: 'Ganti Akun',
+            subtitle: 'Masuk dengan akun lain',
+            onTap: onSwitchAccount,
+          ),
+          const SizedBox(height: 4),
+          _MenuItem(
+            icon: Icons.person_add_rounded,
+            color: const Color(0xFF43A047),
+            label: 'Tambah Akun',
+            subtitle: 'Daftarkan akun baru',
+            onTap: onAddAccount,
+          ),
+          const SizedBox(height: 4),
+          _MenuItem(
+            icon: Icons.logout_rounded,
+            color: const Color(0xFFE53935),
+            label: 'Keluar',
+            subtitle: 'Logout dari akun ini',
+            onTap: onLogout,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MenuItem extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _MenuItem({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(width: 14),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1A1A2E),
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF6B7280),
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            const Icon(Icons.arrow_forward_ios_rounded,
+                size: 14, color: Color(0xFFD1D5DB)),
+          ],
+        ),
+      ),
     );
   }
 }

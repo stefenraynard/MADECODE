@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
-
 import '../models/reminder_model.dart';
-import '../providers/mqtt_services.dart';
+import '../providers/database_service.dart';
+import '../providers/auth_service.dart';
 
 class HomePage extends StatefulWidget {
   final List<ReminderModel> reminders;
-  const HomePage({super.key, required this.reminders});
+  final VoidCallback onProfileTap;
+
+  const HomePage({
+    super.key,
+    required this.reminders,
+    required this.onProfileTap,
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -16,25 +22,23 @@ class _HomePageState extends State<HomePage> {
   int spo2 = 0;
   bool emergency = false;
 
-  late MQTTService mqtt;
-
   @override
   void initState() {
     super.initState();
-    mqtt = MQTTService();
+    _listenSensor();
+  }
 
-    mqtt.onDataReceived = (newBpm, newSpo2, fall) {
-      setState(() {
-        bpm = newBpm;
-        spo2 = newSpo2;
-        emergency = fall;
-      });
-    };
-
-    mqtt.connect(
-      brokerAddress: 'mqtt.example.com',
-      clientId: 'flutter_client',
-    );
+  void _listenSensor() {
+    // Stream real-time data sensor dari Firebase RTDB
+    DatabaseService.sensorStream.listen((data) {
+      if (mounted) {
+        setState(() {
+          bpm = data['bpm'] as int;
+          spo2 = data['spo2'] as int;
+          emergency = data['fall'] as bool;
+        });
+      }
+    });
   }
 
   @override
@@ -53,12 +57,23 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            child: const CircleAvatar(
-              backgroundColor: Color(0xFFE3F2FD),
-              radius: 18,
-              child: Icon(Icons.person_outline, color: Color(0xFF2196F3), size: 20),
+          // Avatar profile yang bisa ditekan
+          GestureDetector(
+            onTap: widget.onProfileTap,
+            child: Container(
+              margin: const EdgeInsets.only(right: 16),
+              child: CircleAvatar(
+                backgroundColor: const Color(0xFF2196F3),
+                radius: 18,
+                child: Text(
+                  AuthService.initials,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -69,6 +84,22 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 4),
+
+            // Greeting
+            Text(
+              'Halo, ${AuthService.displayName.split(' ').first} 👋',
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF374151),
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Berikut kondisi kesehatan Anda hari ini',
+              style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+            ),
+            const SizedBox(height: 16),
 
             // Section label
             const Text(
@@ -297,7 +328,9 @@ class _HomePageState extends State<HomePage> {
             width: 12,
             height: 12,
             decoration: BoxDecoration(
-              color: emergency ? const Color(0xFFE53935) : const Color(0xFF43A047),
+              color: emergency
+                  ? const Color(0xFFE53935)
+                  : const Color(0xFF43A047),
               shape: BoxShape.circle,
             ),
           ),

@@ -1,11 +1,11 @@
-import 'dart:convert';
-
 class ReminderModel {
-  String medicine;
-  String time;
-  List<String> days;
+  final String id;
+  final String medicine;
+  final String time;
+  final List<String> days;
 
   ReminderModel({
+    this.id = '',
     required this.medicine,
     required this.time,
     required this.days,
@@ -13,6 +13,7 @@ class ReminderModel {
 
   Map<String, dynamic> toMap() {
     return {
+      'id': id,
       'medicine': medicine,
       'time': time,
       'days': days,
@@ -21,15 +22,24 @@ class ReminderModel {
 
   factory ReminderModel.fromMap(Map<String, dynamic> map) {
     return ReminderModel(
-      medicine: map['medicine'],
-      time: map['time'],
-      days: List<String>.from(map['days']),
+      id: map['id'] ?? '',
+      medicine: map['medicine'] ?? '',
+      time: map['time'] ?? '',
+      days: map['days'] != null ? List<String>.from(map['days']) : [],
     );
   }
 
-  String toJson() => jsonEncode(toMap());
-
-  factory ReminderModel.fromJson(String source) {
-    return ReminderModel.fromMap(jsonDecode(source));
+  ReminderModel copyWith({
+    String? id,
+    String? medicine,
+    String? time,
+    List<String>? days,
+  }) {
+    return ReminderModel(
+      id: id ?? this.id,
+      medicine: medicine ?? this.medicine,
+      time: time ?? this.time,
+      days: days ?? this.days,
+    );
   }
 }

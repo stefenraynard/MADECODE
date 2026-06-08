@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/reminder_model.dart';
-import '../providers/storage_services.dart';
+import '../providers/database_service.dart';
 
 class AddReminderPage extends StatefulWidget {
   const AddReminderPage({super.key});
@@ -14,6 +14,7 @@ class _AddReminderPageState extends State<AddReminderPage> {
   final _medicineController = TextEditingController();
   TimeOfDay? _selectedTime;
   List<String> _selectedDays = [];
+  bool _isSaving = false;
 
   static const List<String> _dayOptions = [
     'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'
@@ -42,7 +43,7 @@ class _AddReminderPageState extends State<AddReminderPage> {
         );
       },
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => _selectedTime = picked);
     }
   }
@@ -60,25 +61,41 @@ class _AddReminderPageState extends State<AddReminderPage> {
       return;
     }
 
-    final timeStr =
-        '${_selectedTime!.hour.toString().padLeft(2, '0')}:${_selectedTime!.minute.toString().padLeft(2, '0')}';
+    setState(() => _isSaving = true);
 
-    final reminder = ReminderModel(
-      medicine: _medicineController.text.trim(),
-      time: timeStr,
-      days: _selectedDays,
-    );
+    try {
+      final timeStr =
+          '${_selectedTime!.hour.toString().padLeft(2, '0')}:${_selectedTime!.minute.toString().padLeft(2, '0')}';
 
-    await StorageService.addReminder(reminder);
+      final reminder = ReminderModel(
+        medicine: _medicineController.text.trim(),
+        time: timeStr,
+        days: _selectedDays,
+      );
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Reminder berhasil disimpan'),
-        backgroundColor: Color(0xFF43A047),
-      ),
-    );
-    Navigator.pop(context);
+      // Simpan ke Firebase RTDB per-user
+      await DatabaseService.addReminder(reminder);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Reminder berhasil disimpan'),
+          backgroundColor: Color(0xFF43A047),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan: $e'),
+            backgroundColor: const Color(0xFFE53935),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -301,7 +318,7 @@ class _AddReminderPageState extends State<AddReminderPage> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: _save,
+                  onPressed: _isSaving ? null : _save,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF2196F3),
                     foregroundColor: Colors.white,
@@ -310,13 +327,22 @@ class _AddReminderPageState extends State<AddReminderPage> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: const Text(
-                    'Simpan Reminder',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  child: _isSaving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Text(
+                          'Simpan Reminder',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
             ],

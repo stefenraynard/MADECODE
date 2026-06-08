@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import '../main_scaffold.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../providers/auth_service.dart';
+import 'register_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -11,35 +12,58 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameController = TextEditingController();
-  final _passwordController = TextEditingController();
   final _emailController = TextEditingController();
-  final _phoneController = TextEditingController();
+  final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
   bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
-    _usernameController.dispose();
-    _passwordController.dispose();
     _emailController.dispose();
-    _phoneController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
-  void _login() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() => _isLoading = true);
-      // Simulate login process
-      await Future.delayed(const Duration(milliseconds: 800));
-      setState(() => _isLoading = false);
+  Future<void> _login() async {
+    if (!_formKey.currentState!.validate()) return;
 
-      if (!mounted) return;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const MainScaffold()),
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await AuthService.signIn(
+        email: _emailController.text,
+        password: _passwordController.text,
       );
+      // AuthGate akan otomatis navigasi ke MainScaffold
+    } on FirebaseAuthException catch (e) {
+      setState(() {
+        switch (e.code) {
+          case 'user-not-found':
+            _errorMessage = 'Akun dengan email ini tidak ditemukan';
+            break;
+          case 'wrong-password':
+          case 'invalid-credential':
+            _errorMessage = 'Email atau password salah';
+            break;
+          case 'invalid-email':
+            _errorMessage = 'Format email tidak valid';
+            break;
+          case 'too-many-requests':
+            _errorMessage = 'Terlalu banyak percobaan. Coba lagi nanti';
+            break;
+          default:
+            _errorMessage = 'Login gagal: ${e.message}';
+        }
+      });
+    } catch (e) {
+      setState(() => _errorMessage = 'Terjadi kesalahan. Coba lagi');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -111,18 +135,23 @@ class _LoginPageState extends State<LoginPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Username
-                        _buildLabel('Username'),
+                        // Email
+                        _buildLabel('Email'),
                         const SizedBox(height: 6),
                         TextFormField(
-                          controller: _usernameController,
+                          controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
                           decoration: _inputDecoration(
-                            hint: 'Masukkan username',
-                            icon: Icons.person_outline,
+                            hint: 'Masukkan email',
+                            icon: Icons.email_outlined,
                           ),
                           validator: (v) {
                             if (v == null || v.trim().isEmpty) {
-                              return 'Username tidak boleh kosong';
+                              return 'Email tidak boleh kosong';
+                            }
+                            if (!RegExp(r'^[\w-.]+@([\w-]+\.)+[\w]{2,4}$')
+                                .hasMatch(v.trim())) {
+                              return 'Format email tidak valid';
                             }
                             return null;
                           },
@@ -163,57 +192,35 @@ class _LoginPageState extends State<LoginPage> {
                           },
                         ),
 
-                        const SizedBox(height: 16),
-
-                        // Email
-                        _buildLabel('Email'),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _emailController,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: _inputDecoration(
-                            hint: 'Masukkan email',
-                            icon: Icons.email_outlined,
+                        // Error message
+                        if (_errorMessage != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFEBEE),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.error_outline,
+                                    color: Color(0xFFE53935), size: 16),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _errorMessage!,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: Color(0xFFE53935),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          validator: (v) {
-                            if (v == null || v.trim().isEmpty) {
-                              return 'Email tidak boleh kosong';
-                            }
-                            if (!RegExp(r'^[\w-.]+@([\w-]+\.)+[\w]{2,4}$')
-                                .hasMatch(v.trim())) {
-                              return 'Format email tidak valid';
-                            }
-                            return null;
-                          },
-                        ),
+                        ],
 
-                        const SizedBox(height: 16),
-
-                        // Mobile Number
-                        _buildLabel('Nomor HP'),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _phoneController,
-                          keyboardType: TextInputType.phone,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          decoration: _inputDecoration(
-                            hint: 'Masukkan nomor HP',
-                            icon: Icons.phone_outlined,
-                          ),
-                          validator: (v) {
-                            if (v == null || v.trim().isEmpty) {
-                              return 'Nomor HP tidak boleh kosong';
-                            }
-                            if (v.length < 10) {
-                              return 'Nomor HP minimal 10 digit';
-                            }
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: 28),
+                        const SizedBox(height: 24),
 
                         // Login Button
                         SizedBox(
@@ -249,6 +256,37 @@ class _LoginPageState extends State<LoginPage> {
                       ],
                     ),
                   ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // Link ke Register
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text(
+                      'Belum punya akun? ',
+                      style:
+                          TextStyle(fontSize: 14, color: Color(0xFF6B7280)),
+                    ),
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const RegisterPage()),
+                        );
+                      },
+                      child: const Text(
+                        'Daftar',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF2196F3),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -291,8 +329,7 @@ class _LoginPageState extends State<LoginPage> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide:
-            const BorderSide(color: Color(0xFF2196F3), width: 1.5),
+        borderSide: const BorderSide(color: Color(0xFF2196F3), width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
