@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'screens/home_page.dart';
 import 'screens/history_page.dart';
@@ -5,6 +7,7 @@ import 'screens/add_reminder_page.dart';
 import 'models/reminder_model.dart';
 import 'providers/database_service.dart';
 import 'providers/auth_service.dart';
+import 'providers/notification_service.dart';
 import 'screens/register_page.dart';
 
 class MainScaffold extends StatefulWidget {
@@ -17,20 +20,143 @@ class MainScaffold extends StatefulWidget {
 class _MainScaffoldState extends State<MainScaffold> {
   int _currentIndex = 0;
   List<ReminderModel> reminders = [];
+  StreamSubscription<List<ReminderModel>>? _remindersSubscription;
+  Timer? _medicineBridgeTimer;
+  final Set<String> _sentWatchReminderKeys = {};
 
   @override
   void initState() {
     super.initState();
     _listenReminders();
+    _startMedicineReminderBridge();
+  }
+
+  @override
+  void dispose() {
+    _remindersSubscription?.cancel();
+    _medicineBridgeTimer?.cancel();
+    super.dispose();
   }
 
   void _listenReminders() {
     // Stream real-time reminder per-user dari Firebase
-    DatabaseService.remindersStream.listen((data) {
+    _remindersSubscription = DatabaseService.remindersStream.listen((data) {
       if (mounted) {
         setState(() => reminders = data);
+        unawaited(
+          NotificationService.syncMedicineReminders(data).catchError((error) {
+            debugPrint('Gagal sinkron reminder notifikasi: $error');
+          }),
+        );
+        unawaited(
+          DatabaseService.syncMedicineScheduleForWatch(data).catchError((
+            error,
+          ) {
+            debugPrint('Gagal sinkron jadwal obat ke jam: $error');
+          }),
+        );
       }
     });
+  }
+
+  void _startMedicineReminderBridge() {
+    _medicineBridgeTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      _sendDueMedicineRemindersToWatch();
+    });
+  }
+
+  void _sendDueMedicineRemindersToWatch() {
+    if (reminders.isEmpty) return;
+
+    final now = DateTime.now();
+    final currentMinuteKey = _minuteKey(now);
+
+    for (final reminder in reminders) {
+      if (!_isReminderDueNow(reminder, now)) continue;
+
+      final sentKey = [
+        reminder.id,
+        reminder.medicine,
+        reminder.time,
+        currentMinuteKey,
+      ].join('|');
+
+      if (_sentWatchReminderKeys.contains(sentKey)) continue;
+
+      _sentWatchReminderKeys.add(sentKey);
+      unawaited(
+        DatabaseService.triggerMedicineReminderOverride(
+          reminder,
+          source: 'app_bridge',
+        ).catchError((error) {
+          debugPrint('Gagal kirim reminder obat ke jam: $error');
+        }),
+      );
+    }
+
+    if (_sentWatchReminderKeys.length > 80) {
+      _sentWatchReminderKeys.removeWhere(
+        (key) => !key.endsWith(currentMinuteKey),
+      );
+    }
+  }
+
+  bool _isReminderDueNow(ReminderModel reminder, DateTime now) {
+    final parsedTime = _parseReminderTime(reminder.time);
+    if (parsedTime == null) return false;
+
+    final isRightTime =
+        parsedTime.$1 == now.hour && parsedTime.$2 == now.minute;
+    if (!isRightTime) return false;
+
+    if (reminder.days.isEmpty) return true;
+
+    final today = _dayLabel(now.weekday);
+    return reminder.days.any((day) => day.trim().toLowerCase() == today);
+  }
+
+  (int, int)? _parseReminderTime(String time) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(time.trim());
+    if (match == null) return null;
+
+    final hour = int.tryParse(match.group(1)!);
+    final minute = int.tryParse(match.group(2)!);
+
+    if (hour == null || minute == null) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+
+    return (hour, minute);
+  }
+
+  String _dayLabel(int weekday) {
+    switch (weekday) {
+      case DateTime.monday:
+        return 'sen';
+      case DateTime.tuesday:
+        return 'sel';
+      case DateTime.wednesday:
+        return 'rab';
+      case DateTime.thursday:
+        return 'kam';
+      case DateTime.friday:
+        return 'jum';
+      case DateTime.saturday:
+        return 'sab';
+      case DateTime.sunday:
+        return 'min';
+      default:
+        return '';
+    }
+  }
+
+  String _minuteKey(DateTime value) {
+    return [
+      value.year.toString().padLeft(4, '0'),
+      value.month.toString().padLeft(2, '0'),
+      value.day.toString().padLeft(2, '0'),
+      value.hour.toString().padLeft(2, '0'),
+      value.minute.toString().padLeft(2, '0'),
+    ].join();
   }
 
   void _openAddReminder() {
@@ -135,10 +261,7 @@ class _MainScaffoldState extends State<MainScaffold> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomePage(
-        reminders: reminders,
-        onProfileTap: _showProfileMenu,
-      ),
+      HomePage(reminders: reminders, onProfileTap: _showProfileMenu),
       const HistoryScreen(),
     ];
 
@@ -395,8 +518,11 @@ class _MenuItem extends StatelessWidget {
               ],
             ),
             const Spacer(),
-            const Icon(Icons.arrow_forward_ios_rounded,
-                size: 14, color: Color(0xFFD1D5DB)),
+            const Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 14,
+              color: Color(0xFFD1D5DB),
+            ),
           ],
         ),
       ),

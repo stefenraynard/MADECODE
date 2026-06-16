@@ -13,11 +13,17 @@ class _AddReminderPageState extends State<AddReminderPage> {
   final _formKey = GlobalKey<FormState>();
   final _medicineController = TextEditingController();
   TimeOfDay? _selectedTime;
-  List<String> _selectedDays = [];
+  final List<String> _selectedDays = [];
   bool _isSaving = false;
 
   static const List<String> _dayOptions = [
-    'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'
+    'Sen',
+    'Sel',
+    'Rab',
+    'Kam',
+    'Jum',
+    'Sab',
+    'Min',
   ];
 
   @override
@@ -106,8 +112,11 @@ class _AddReminderPageState extends State<AddReminderPage> {
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: Color(0xFF1A1A2E), size: 20),
+          icon: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: Color(0xFF1A1A2E),
+            size: 20,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
@@ -158,27 +167,38 @@ class _AddReminderPageState extends State<AddReminderPage> {
                       decoration: InputDecoration(
                         hintText: 'Contoh: Paracetamol 500mg',
                         hintStyle: const TextStyle(
-                            color: Color(0xFFB0B7C3), fontSize: 14),
-                        prefixIcon: const Icon(Icons.medication_rounded,
-                            color: Color(0xFF6B7280), size: 20),
+                          color: Color(0xFFB0B7C3),
+                          fontSize: 14,
+                        ),
+                        prefixIcon: const Icon(
+                          Icons.medication_rounded,
+                          color: Color(0xFF6B7280),
+                          size: 20,
+                        ),
                         filled: true,
                         fillColor: const Color(0xFFF9FAFB),
                         contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 14),
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFE5E7EB)),
+                          borderSide: const BorderSide(
+                            color: Color(0xFFE5E7EB),
+                          ),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFE5E7EB)),
+                          borderSide: const BorderSide(
+                            color: Color(0xFFE5E7EB),
+                          ),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
                           borderSide: const BorderSide(
-                              color: Color(0xFF2196F3), width: 1.5),
+                            color: Color(0xFF2196F3),
+                            width: 1.5,
+                          ),
                         ),
                         errorBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -186,8 +206,10 @@ class _AddReminderPageState extends State<AddReminderPage> {
                         ),
                         focusedErrorBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: Colors.red, width: 1.5),
+                          borderSide: const BorderSide(
+                            color: Colors.red,
+                            width: 1.5,
+                          ),
                         ),
                       ),
                       validator: (v) {
@@ -214,7 +236,9 @@ class _AddReminderPageState extends State<AddReminderPage> {
                       onTap: _pickTime,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 14),
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF9FAFB),
                           border: Border.all(
@@ -227,8 +251,11 @@ class _AddReminderPageState extends State<AddReminderPage> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.access_time_rounded,
-                                color: Color(0xFF6B7280), size: 20),
+                            const Icon(
+                              Icons.access_time_rounded,
+                              color: Color(0xFF6B7280),
+                              size: 20,
+                            ),
                             const SizedBox(width: 12),
                             Text(
                               _selectedTime == null
@@ -245,8 +272,11 @@ class _AddReminderPageState extends State<AddReminderPage> {
                               ),
                             ),
                             const Spacer(),
-                            const Icon(Icons.keyboard_arrow_down_rounded,
-                                color: Color(0xFF9CA3AF), size: 20),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: Color(0xFF9CA3AF),
+                              size: 20,
+                            ),
                           ],
                         ),
                       ),
@@ -281,7 +311,9 @@ class _AddReminderPageState extends State<AddReminderPage> {
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
                             decoration: BoxDecoration(
                               color: selected
                                   ? const Color(0xFF2196F3)

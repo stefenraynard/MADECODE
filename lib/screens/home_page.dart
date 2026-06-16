@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../models/reminder_model.dart';
 import '../providers/database_service.dart';
 import '../providers/auth_service.dart';
+import '../providers/notification_service.dart';
 
 class HomePage extends StatefulWidget {
   final List<ReminderModel> reminders;
@@ -21,6 +24,9 @@ class _HomePageState extends State<HomePage> {
   int bpm = 0;
   int spo2 = 0;
   bool emergency = false;
+  bool _wasFalling = false; // track state sebelumnya
+  bool _overrideBusy = false;
+  StreamSubscription<Map<String, dynamic>>? _sensorSubscription;
 
   @override
   void initState() {
@@ -28,17 +34,111 @@ class _HomePageState extends State<HomePage> {
     _listenSensor();
   }
 
+  @override
+  void dispose() {
+    _sensorSubscription?.cancel();
+    super.dispose();
+  }
+
   void _listenSensor() {
     // Stream real-time data sensor dari Firebase RTDB
-    DatabaseService.sensorStream.listen((data) {
-      if (mounted) {
-        setState(() {
-          bpm = data['bpm'] as int;
-          spo2 = data['spo2'] as int;
-          emergency = data['fall'] as bool;
-        });
+    _sensorSubscription = DatabaseService.sensorStream.listen((data) {
+      if (!mounted) return;
+
+      final bool newFall = data['fall'] as bool;
+
+      setState(() {
+        bpm = data['bpm'] as int;
+        spo2 = data['spo2'] as int;
+        emergency = newFall;
+      });
+
+      // Trigger notifikasi HANYA saat status berubah dari aman → jatuh
+      if (newFall && !_wasFalling) {
+        NotificationService.showFallAlert();
       }
+      // Batalkan notifikasi saat sudah kembali aman
+      if (!newFall && _wasFalling) {
+        NotificationService.cancelFallAlert();
+      }
+
+      _wasFalling = newFall;
     });
+  }
+
+  Future<void> _simulateFallDetected() async {
+    await _runOverrideAction(
+      successMessage: 'Override fall=true dikirim ke Firebase',
+      action: () async {
+        await DatabaseService.setFallOverride(true);
+        await NotificationService.showFallAlert();
+      },
+    );
+  }
+
+  Future<void> _resetFallSafe() async {
+    await _runOverrideAction(
+      successMessage: 'Override fall=false dikirim ke Firebase',
+      action: () async {
+        await DatabaseService.setFallOverride(false);
+        await NotificationService.cancelFallAlert();
+      },
+    );
+  }
+
+  Future<void> _testMedicineReminderToWatch() async {
+    final now = TimeOfDay.now();
+    final reminder = widget.reminders.isNotEmpty
+        ? widget.reminders.first
+        : ReminderModel(
+            id: 'dummy-obat',
+            medicine: 'Obat dummy',
+            time:
+                '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+            days: const [],
+          );
+
+    await _runOverrideAction(
+      successMessage: 'Reminder obat dikirim ke Firebase dan jam',
+      action: () async {
+        await DatabaseService.triggerMedicineReminderOverride(
+          reminder,
+          source: 'app_manual_test',
+        );
+        await NotificationService.showMedicineReminder(
+          medicineName: reminder.medicine,
+          time: reminder.time,
+        );
+      },
+    );
+  }
+
+  Future<void> _runOverrideAction({
+    required String successMessage,
+    required Future<void> Function() action,
+  }) async {
+    if (_overrideBusy) return;
+
+    setState(() => _overrideBusy = true);
+
+    try {
+      await action();
+      if (!mounted) return;
+      _showSnackBar(successMessage, const Color(0xFF43A047));
+    } catch (error) {
+      if (!mounted) return;
+      _showSnackBar('Gagal mengirim override: $error', const Color(0xFFE53935));
+    } finally {
+      if (mounted) {
+        setState(() => _overrideBusy = false);
+      }
+    }
+  }
+
+  void _showSnackBar(String message, Color color) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), backgroundColor: color));
   }
 
   @override
@@ -143,6 +243,8 @@ class _HomePageState extends State<HomePage> {
 
             // Fall Alarm Card
             _buildFallAlarmCard(),
+            const SizedBox(height: 12),
+            _buildFirebaseOverrideControls(),
 
             const SizedBox(height: 20),
 
@@ -175,7 +277,7 @@ class _HomePageState extends State<HomePage> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: widget.reminders.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final r = widget.reminders[index];
                       return _buildReminderCard(r);
@@ -246,10 +348,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 2),
           Text(
             subtitle,
-            style: const TextStyle(
-              fontSize: 11,
-              color: Color(0xFF9CA3AF),
-            ),
+            style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
           ),
         ],
       ),
@@ -264,9 +363,7 @@ class _HomePageState extends State<HomePage> {
         color: emergency ? const Color(0xFFFFEBEE) : const Color(0xFFE8F5E9),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: emergency
-              ? const Color(0xFFEF9A9A)
-              : const Color(0xFFA5D6A7),
+          color: emergency ? const Color(0xFFEF9A9A) : const Color(0xFFA5D6A7),
           width: 1,
         ),
         boxShadow: [
@@ -339,6 +436,70 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _buildFirebaseOverrideControls() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.tune_rounded, color: Color(0xFF6B7280), size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Override Firebase',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF374151),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _overrideBusy ? null : _simulateFallDetected,
+                icon: const Icon(Icons.warning_rounded, size: 18),
+                label: const Text('Jatuh true'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFE53935),
+                  foregroundColor: Colors.white,
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _overrideBusy ? null : _resetFallSafe,
+                icon: const Icon(Icons.shield_rounded, size: 18),
+                label: const Text('Reset aman'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _overrideBusy ? null : _testMedicineReminderToWatch,
+                icon: const Icon(Icons.watch_rounded, size: 18),
+                label: const Text('Tes obat ke jam'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildReminderCard(ReminderModel r) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -394,10 +555,7 @@ class _HomePageState extends State<HomePage> {
           if (r.days.isNotEmpty)
             Text(
               r.days.join(', '),
-              style: const TextStyle(
-                fontSize: 11,
-                color: Color(0xFF9CA3AF),
-              ),
+              style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
             ),
         ],
       ),

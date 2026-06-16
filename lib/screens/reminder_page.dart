@@ -7,40 +7,27 @@ class ReminderScreen extends StatefulWidget {
   const ReminderScreen({super.key});
 
   @override
-  State<ReminderScreen> createState() =>
-      _ReminderScreenState();
+  State<ReminderScreen> createState() => _ReminderScreenState();
 }
 
-class _ReminderScreenState
-    extends State<ReminderScreen> {
+class _ReminderScreenState extends State<ReminderScreen> {
+  TextEditingController medicineController = TextEditingController();
 
-  TextEditingController medicineController =
-      TextEditingController();
-
-  TextEditingController timeController =
-      TextEditingController();
+  TextEditingController timeController = TextEditingController();
 
   List<String> selectedDays = [];
 
   Future saveData() async {
-
-    bool? result =
-        await showDialog(
+    bool? result = await showDialog(
       context: context,
 
       builder: (_) => AlertDialog(
-        title: const Text(
-          "Want to save this config?",
-        ),
+        title: const Text("Want to save this config?"),
 
         actions: [
-
           TextButton(
             onPressed: () {
-              Navigator.pop(
-                context,
-                false,
-              );
+              Navigator.pop(context, false);
             },
 
             child: const Text("No"),
@@ -48,10 +35,7 @@ class _ReminderScreenState
 
           TextButton(
             onPressed: () {
-              Navigator.pop(
-                context,
-                true,
-              );
+              Navigator.pop(context, true);
             },
 
             child: const Text("Yes"),
@@ -61,30 +45,21 @@ class _ReminderScreenState
     );
 
     if (result == true) {
+      ReminderModel reminder = ReminderModel(
+        medicine: medicineController.text,
 
-      ReminderModel reminder =
-          ReminderModel(
-        medicine:
-            medicineController.text,
+        time: timeController.text,
 
-        time:
-            timeController.text,
-
-        days:
-            selectedDays,
+        days: selectedDays,
       );
 
-      await StorageService.saveReminder(
-        reminder,
-      );
+      await StorageService.saveReminder(reminder);
 
-      ScaffoldMessenger.of(context)
-          .showSnackBar(
-        const SnackBar(
-          content:
-              Text("Saved successfully"),
-        ),
-      );
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Saved successfully")));
 
       Navigator.pop(context);
     }
@@ -92,53 +67,29 @@ class _ReminderScreenState
 
   @override
   Widget build(BuildContext context) {
-
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          "Reminder",
-        ),
-      ),
+      appBar: AppBar(title: const Text("Reminder")),
 
       body: Padding(
-        padding:
-            const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(16),
 
         child: Column(
           children: [
-
             TextField(
-              controller:
-                  medicineController,
+              controller: medicineController,
 
-              decoration:
-                  const InputDecoration(
-                labelText:
-                    "Medicine",
-              ),
+              decoration: const InputDecoration(labelText: "Medicine"),
             ),
 
             TextField(
-              controller:
-                  timeController,
+              controller: timeController,
 
-              decoration:
-                  const InputDecoration(
-                labelText:
-                    "Time",
-              ),
+              decoration: const InputDecoration(labelText: "Time"),
             ),
 
-            const SizedBox(
-              height: 20,
-            ),
+            const SizedBox(height: 20),
 
-            ElevatedButton(
-              onPressed: saveData,
-
-              child:
-                  const Text("Save"),
-            )
+            ElevatedButton(onPressed: saveData, child: const Text("Save")),
           ],
         ),
       ),

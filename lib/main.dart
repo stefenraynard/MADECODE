@@ -4,12 +4,14 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'firebase_options.dart';
 import 'screens/login_page.dart';
 import 'main_scaffold.dart';
+import 'providers/notification_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  await NotificationService.init(); // inisialisasi notifikasi
   runApp(const MyApp());
 }
 

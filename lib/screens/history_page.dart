@@ -108,11 +108,23 @@ class HistoryScreen extends StatelessWidget {
                       const SizedBox(width: 4),
                       _buildLegendDot(const Color(0xFFE53935)),
                       const SizedBox(width: 4),
-                      const Text('BPM', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                      const Text(
+                        'BPM',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF6B7280),
+                        ),
+                      ),
                       const SizedBox(width: 16),
                       _buildLegendDot(const Color(0xFF2196F3)),
                       const SizedBox(width: 4),
-                      const Text('SpO₂ (%)', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                      const Text(
+                        'SpO₂ (%)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF6B7280),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -134,8 +146,14 @@ class HistoryScreen extends StatelessWidget {
                         borderData: FlBorderData(
                           show: true,
                           border: const Border(
-                            bottom: BorderSide(color: Color(0xFFE5E7EB), width: 1),
-                            left: BorderSide(color: Color(0xFFE5E7EB), width: 1),
+                            bottom: BorderSide(
+                              color: Color(0xFFE5E7EB),
+                              width: 1,
+                            ),
+                            left: BorderSide(
+                              color: Color(0xFFE5E7EB),
+                              width: 1,
+                            ),
                           ),
                         ),
                         titlesData: FlTitlesData(
@@ -163,7 +181,9 @@ class HistoryScreen extends StatelessWidget {
                                 if (idx < 0 || idx >= historyData.length) {
                                   return const SizedBox.shrink();
                                 }
-                                final hour = (historyData[idx]['hour'] as String).substring(0, 5);
+                                final hour =
+                                    (historyData[idx]['hour'] as String)
+                                        .substring(0, 5);
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
@@ -177,14 +197,20 @@ class HistoryScreen extends StatelessWidget {
                               },
                             ),
                           ),
-                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                          topTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          rightTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
                         ),
                         lineTouchData: LineTouchData(
                           touchTooltipData: LineTouchTooltipData(
                             getTooltipItems: (touchedSpots) {
                               return touchedSpots.map((spot) {
-                                final label = spot.barIndex == 0 ? 'BPM' : 'SpO₂';
+                                final label = spot.barIndex == 0
+                                    ? 'BPM'
+                                    : 'SpO₂';
                                 return LineTooltipItem(
                                   '${spot.y.toInt()} $label',
                                   TextStyle(
@@ -204,7 +230,10 @@ class HistoryScreen extends StatelessWidget {
                           LineChartBarData(
                             spots: List.generate(
                               historyData.length,
-                              (i) => FlSpot(i.toDouble(), (historyData[i]['bpm'] as int).toDouble()),
+                              (i) => FlSpot(
+                                i.toDouble(),
+                                (historyData[i]['bpm'] as int).toDouble(),
+                              ),
                             ),
                             isCurved: true,
                             curveSmoothness: 0.35,
@@ -215,11 +244,11 @@ class HistoryScreen extends StatelessWidget {
                               show: true,
                               getDotPainter: (spot, percent, bar, index) =>
                                   FlDotCirclePainter(
-                                radius: 4,
-                                color: Colors.white,
-                                strokeWidth: 2,
-                                strokeColor: const Color(0xFFE53935),
-                              ),
+                                    radius: 4,
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                    strokeColor: const Color(0xFFE53935),
+                                  ),
                             ),
                             belowBarData: BarAreaData(
                               show: true,
@@ -227,8 +256,12 @@ class HistoryScreen extends StatelessWidget {
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
-                                  const Color(0xFFE53935).withValues(alpha: 0.15),
-                                  const Color(0xFFE53935).withValues(alpha: 0.0),
+                                  const Color(
+                                    0xFFE53935,
+                                  ).withValues(alpha: 0.15),
+                                  const Color(
+                                    0xFFE53935,
+                                  ).withValues(alpha: 0.0),
                                 ],
                               ),
                             ),
@@ -237,7 +270,10 @@ class HistoryScreen extends StatelessWidget {
                           LineChartBarData(
                             spots: List.generate(
                               historyData.length,
-                              (i) => FlSpot(i.toDouble(), (historyData[i]['spo2'] as int).toDouble()),
+                              (i) => FlSpot(
+                                i.toDouble(),
+                                (historyData[i]['spo2'] as int).toDouble(),
+                              ),
                             ),
                             isCurved: true,
                             curveSmoothness: 0.35,
@@ -248,11 +284,11 @@ class HistoryScreen extends StatelessWidget {
                               show: true,
                               getDotPainter: (spot, percent, bar, index) =>
                                   FlDotCirclePainter(
-                                radius: 4,
-                                color: Colors.white,
-                                strokeWidth: 2,
-                                strokeColor: const Color(0xFF2196F3),
-                              ),
+                                    radius: 4,
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                    strokeColor: const Color(0xFF2196F3),
+                                  ),
                             ),
                             belowBarData: BarAreaData(
                               show: true,
@@ -260,8 +296,12 @@ class HistoryScreen extends StatelessWidget {
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
-                                  const Color(0xFF2196F3).withValues(alpha: 0.12),
-                                  const Color(0xFF2196F3).withValues(alpha: 0.0),
+                                  const Color(
+                                    0xFF2196F3,
+                                  ).withValues(alpha: 0.12),
+                                  const Color(
+                                    0xFF2196F3,
+                                  ).withValues(alpha: 0.0),
                                 ],
                               ),
                             ),
@@ -291,7 +331,7 @@ class HistoryScreen extends StatelessWidget {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: historyData.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final d = historyData[index];
                 final int bpm = d['bpm'] as int;
@@ -313,7 +353,9 @@ class HistoryScreen extends StatelessWidget {
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFE3F2FD),
                           borderRadius: BorderRadius.circular(8),
@@ -333,11 +375,15 @@ class HistoryScreen extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
                             _buildStatItem(
-                                Icons.favorite_rounded, '$bpm BPM',
-                                const Color(0xFFE53935)),
+                              Icons.favorite_rounded,
+                              '$bpm BPM',
+                              const Color(0xFFE53935),
+                            ),
                             _buildStatItem(
-                                Icons.air, '$spo2% SpO₂',
-                                const Color(0xFF2196F3)),
+                              Icons.air,
+                              '$spo2% SpO₂',
+                              const Color(0xFF2196F3),
+                            ),
                           ],
                         ),
                       ),
@@ -395,10 +441,7 @@ class HistoryScreen extends StatelessWidget {
           ),
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 10,
-              color: Color(0xFF9CA3AF),
-            ),
+            style: const TextStyle(fontSize: 10, color: Color(0xFF9CA3AF)),
           ),
         ],
       ),
@@ -426,10 +469,7 @@ class HistoryScreen extends StatelessWidget {
     return Container(
       width: 10,
       height: 10,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-      ),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }
