@@ -9,11 +9,17 @@ import '../providers/notification_service.dart';
 class HomePage extends StatefulWidget {
   final List<ReminderModel> reminders;
   final VoidCallback onProfileTap;
+  final String? selectedDeviceId;
+  final List<String> pairedDevices;
+  final ValueChanged<String?> onDeviceChanged;
 
   const HomePage({
     super.key,
     required this.reminders,
     required this.onProfileTap,
+    required this.selectedDeviceId,
+    required this.pairedDevices,
+    required this.onDeviceChanged,
   });
 
   @override
@@ -31,7 +37,28 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _listenSensor();
+    if (widget.selectedDeviceId != null) {
+      _listenSensor();
+    }
+  }
+
+  @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedDeviceId != widget.selectedDeviceId) {
+      _sensorSubscription?.cancel();
+      _sensorSubscription = null;
+      if (widget.selectedDeviceId != null) {
+        _listenSensor();
+      } else {
+        setState(() {
+          bpm = 0;
+          spo2 = 0;
+          emergency = false;
+          _wasFalling = false;
+        });
+      }
+    }
   }
 
   @override
@@ -41,8 +68,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _listenSensor() {
-    // Stream real-time data sensor dari Firebase RTDB
-    _sensorSubscription = DatabaseService.sensorStream.listen((data) {
+    final deviceId = widget.selectedDeviceId;
+    if (deviceId == null) return;
+
+    _sensorSubscription = DatabaseService.sensorStream(deviceId).listen((data) {
       if (!mounted) return;
 
       final bool newFall = data['fall'] as bool;
@@ -67,26 +96,35 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _simulateFallDetected() async {
+    final deviceId = widget.selectedDeviceId;
+    if (deviceId == null) return;
+
     await _runOverrideAction(
       successMessage: 'Override fall=true dikirim ke Firebase',
       action: () async {
-        await DatabaseService.setFallOverride(true);
+        await DatabaseService.setFallOverride(deviceId, true);
         await NotificationService.showFallAlert();
       },
     );
   }
 
   Future<void> _resetFallSafe() async {
+    final deviceId = widget.selectedDeviceId;
+    if (deviceId == null) return;
+
     await _runOverrideAction(
       successMessage: 'Override fall=false dikirim ke Firebase',
       action: () async {
-        await DatabaseService.setFallOverride(false);
+        await DatabaseService.setFallOverride(deviceId, false);
         await NotificationService.cancelFallAlert();
       },
     );
   }
 
   Future<void> _testMedicineReminderToWatch() async {
+    final deviceId = widget.selectedDeviceId;
+    if (deviceId == null) return;
+
     final now = TimeOfDay.now();
     final reminder = widget.reminders.isNotEmpty
         ? widget.reminders.first
@@ -102,6 +140,7 @@ class _HomePageState extends State<HomePage> {
       successMessage: 'Reminder obat dikirim ke Firebase dan jam',
       action: () async {
         await DatabaseService.triggerMedicineReminderOverride(
+          deviceId,
           reminder,
           source: 'app_manual_test',
         );
@@ -135,6 +174,345 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  void _showPairNewDeviceDialog(BuildContext context) {
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    final TextEditingController controller = TextEditingController();
+    bool isSubmitting = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Hubungkan Perangkat Baru'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Masukkan 6-karakter kode pairing Health Band baru Anda.',
+                      style: TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: controller,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'ABCDEF',
+                        contentPadding: EdgeInsets.symmetric(vertical: 8),
+                      ),
+                      textCapitalization: TextCapitalization.characters,
+                      maxLength: 6,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Masukkan kode pairing';
+                        }
+                        if (value.trim().length != 6) {
+                          return 'Kode pairing harus 6 karakter';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(context),
+                  child: const Text('Batal'),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          if (formKey.currentState!.validate()) {
+                            setDialogState(() => isSubmitting = true);
+                            try {
+                              final success = await DatabaseService.pairDevice(
+                                controller.text,
+                              );
+                              if (!context.mounted) return;
+                              Navigator.pop(context);
+                              if (success) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Perangkat berhasil terhubung!'),
+                                    backgroundColor: Colors.green,
+                                  ),
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Perangkat tidak ditemukan atau sudah dimiliki pengguna lain.'),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (!context.mounted) return;
+                              Navigator.pop(context);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Gagal menghubungkan perangkat: $e'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Hubungkan'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _confirmUnpair(BuildContext context, String deviceId) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Putuskan Perangkat'),
+          content: Text(
+            'Apakah Anda yakin ingin memutuskan perangkat "$deviceId"?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                try {
+                  await DatabaseService.unpairDevice(deviceId);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Perangkat berhasil diputuskan.'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                } catch (e) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal memutuskan perangkat: $e'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('Putuskan'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildOnboardingPairingUI() {
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    final TextEditingController controller = TextEditingController();
+    bool isSubmitting = false;
+
+    return StatefulBuilder(
+      builder: (context, setDialogState) {
+        return Scaffold(
+          backgroundColor: const Color(0xFFF5F7FA),
+          appBar: AppBar(
+            backgroundColor: Colors.white,
+            elevation: 0,
+            title: const Text(
+              'Hubungkan Perangkat',
+              style: TextStyle(
+                color: Color(0xFF1A1A2E),
+                fontWeight: FontWeight.bold,
+                fontSize: 20,
+              ),
+            ),
+            actions: [
+              GestureDetector(
+                onTap: widget.onProfileTap,
+                child: Container(
+                  margin: const EdgeInsets.only(right: 16),
+                  child: CircleAvatar(
+                    backgroundColor: const Color(0xFF2196F3),
+                    radius: 18,
+                    child: Text(
+                      AuthService.initials,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.watch_rounded,
+                      size: 100,
+                      color: Color(0xFF2196F3),
+                    ),
+                    const SizedBox(height: 24),
+                    const Text(
+                      'Hubungkan Health Band Anda',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1A1A2E),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Masukkan 6-karakter kode pairing yang ditampilkan pada layar jam tangan Anda.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                    TextFormField(
+                      controller: controller,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 4,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'ABCDEF',
+                        hintStyle: TextStyle(
+                          color: Colors.grey.shade400,
+                          letterSpacing: 4,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFF2196F3), width: 2),
+                        ),
+                      ),
+                      textCapitalization: TextCapitalization.characters,
+                      maxLength: 6,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Masukkan kode pairing';
+                        }
+                        if (value.trim().length != 6) {
+                          return 'Kode pairing harus 6 karakter';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2196F3),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: isSubmitting
+                            ? null
+                            : () async {
+                                if (formKey.currentState!.validate()) {
+                                  setDialogState(() => isSubmitting = true);
+                                  try {
+                                    final success = await DatabaseService.pairDevice(
+                                      controller.text,
+                                    );
+                                    if (!context.mounted) return;
+                                    if (success) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Perangkat berhasil terhubung!'),
+                                          backgroundColor: Colors.green,
+                                        ),
+                                      );
+                                    } else {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Perangkat tidak ditemukan atau sudah dimiliki pengguna lain.'),
+                                          backgroundColor: Colors.red,
+                                        ),
+                                      );
+                                    }
+                                  } catch (e) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Gagal menghubungkan perangkat: $e'),
+                                        backgroundColor: Colors.red,
+                                      ),
+                                    );
+                                  } finally {
+                                    if (context.mounted) {
+                                      setDialogState(() => isSubmitting = false);
+                                    }
+                                  }
+                                }
+                              },
+                        child: isSubmitting
+                            ? const CircularProgressIndicator(color: Colors.white)
+                            : const Text(
+                                'Hubungkan',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   void _showSnackBar(String message, Color color) {
     ScaffoldMessenger.of(
       context,
@@ -143,25 +521,53 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.selectedDeviceId == null) {
+      return _buildOnboardingPairingUI();
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: const Text(
-          'Health Band',
-          style: TextStyle(
-            color: Color(0xFF1A1A2E),
-            fontWeight: FontWeight.bold,
-            fontSize: 20,
+        title: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: widget.selectedDeviceId,
+            items: widget.pairedDevices.map((id) {
+              return DropdownMenuItem<String>(
+                value: id,
+                child: Text(
+                  id,
+                  style: const TextStyle(
+                    color: Color(0xFF1A1A2E),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+              );
+            }).toList(),
+            onChanged: (newId) {
+              widget.onDeviceChanged(newId);
+            },
+            icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF1A1A2E)),
           ),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.add_link_rounded, color: Colors.blue),
+            tooltip: 'Hubungkan Perangkat Baru',
+            onPressed: () => _showPairNewDeviceDialog(context),
+          ),
+          IconButton(
+            icon: const Icon(Icons.link_off_rounded, color: Colors.red),
+            tooltip: 'Putuskan Perangkat',
+            onPressed: () => _confirmUnpair(context, widget.selectedDeviceId!),
+          ),
           // Avatar profile yang bisa ditekan
           GestureDetector(
             onTap: widget.onProfileTap,
             child: Container(
-              margin: const EdgeInsets.only(right: 16),
+              margin: const EdgeInsets.only(right: 16, left: 8),
               child: CircleAvatar(
                 backgroundColor: const Color(0xFF2196F3),
                 radius: 18,

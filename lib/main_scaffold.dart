@@ -20,27 +20,64 @@ class MainScaffold extends StatefulWidget {
 class _MainScaffoldState extends State<MainScaffold> {
   int _currentIndex = 0;
   List<ReminderModel> reminders = [];
+  StreamSubscription<List<String>>? _pairedDevicesSubscription;
   StreamSubscription<List<ReminderModel>>? _remindersSubscription;
   Timer? _medicineBridgeTimer;
   final Set<String> _sentWatchReminderKeys = {};
+  List<String> pairedDevices = [];
+  String? selectedDeviceId;
 
   @override
   void initState() {
     super.initState();
-    _listenReminders();
-    _startMedicineReminderBridge();
+    _listenPairedDevices();
   }
 
   @override
   void dispose() {
+    _pairedDevicesSubscription?.cancel();
     _remindersSubscription?.cancel();
     _medicineBridgeTimer?.cancel();
     super.dispose();
   }
 
-  void _listenReminders() {
-    // Stream real-time reminder per-user dari Firebase
-    _remindersSubscription = DatabaseService.remindersStream.listen((data) {
+  void _listenPairedDevices() {
+    _pairedDevicesSubscription = DatabaseService.pairedDevicesStream.listen((devices) {
+      if (mounted) {
+        setState(() {
+          pairedDevices = devices;
+          if (selectedDeviceId == null || !devices.contains(selectedDeviceId)) {
+            selectedDeviceId = devices.isNotEmpty ? devices.first : null;
+          }
+        });
+        _updateSubscriptions();
+      }
+    });
+  }
+
+  void _onDeviceChanged(String? newDeviceId) {
+    if (selectedDeviceId == newDeviceId) return;
+    setState(() {
+      selectedDeviceId = newDeviceId;
+    });
+    _updateSubscriptions();
+  }
+
+  void _updateSubscriptions() {
+    _remindersSubscription?.cancel();
+    _remindersSubscription = null;
+    _medicineBridgeTimer?.cancel();
+    _medicineBridgeTimer = null;
+
+    final deviceId = selectedDeviceId;
+    if (deviceId == null) {
+      setState(() {
+        reminders = [];
+      });
+      return;
+    }
+
+    _remindersSubscription = DatabaseService.remindersStream(deviceId).listen((data) {
       if (mounted) {
         setState(() => reminders = data);
         unawaited(
@@ -49,7 +86,7 @@ class _MainScaffoldState extends State<MainScaffold> {
           }),
         );
         unawaited(
-          DatabaseService.syncMedicineScheduleForWatch(data).catchError((
+          DatabaseService.syncMedicineScheduleForWatch(deviceId, data).catchError((
             error,
           ) {
             debugPrint('Gagal sinkron jadwal obat ke jam: $error');
@@ -57,16 +94,20 @@ class _MainScaffoldState extends State<MainScaffold> {
         );
       }
     });
+
+    _startMedicineReminderBridge();
   }
 
   void _startMedicineReminderBridge() {
+    if (selectedDeviceId == null) return;
     _medicineBridgeTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       _sendDueMedicineRemindersToWatch();
     });
   }
 
   void _sendDueMedicineRemindersToWatch() {
-    if (reminders.isEmpty) return;
+    final deviceId = selectedDeviceId;
+    if (deviceId == null || reminders.isEmpty) return;
 
     final now = DateTime.now();
     final currentMinuteKey = _minuteKey(now);
@@ -75,6 +116,7 @@ class _MainScaffoldState extends State<MainScaffold> {
       if (!_isReminderDueNow(reminder, now)) continue;
 
       final sentKey = [
+        deviceId,
         reminder.id,
         reminder.medicine,
         reminder.time,
@@ -86,6 +128,7 @@ class _MainScaffoldState extends State<MainScaffold> {
       _sentWatchReminderKeys.add(sentKey);
       unawaited(
         DatabaseService.triggerMedicineReminderOverride(
+          deviceId,
           reminder,
           source: 'app_bridge',
         ).catchError((error) {
@@ -160,9 +203,12 @@ class _MainScaffoldState extends State<MainScaffold> {
   }
 
   void _openAddReminder() {
+    if (selectedDeviceId == null) return;
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const AddReminderPage()),
+      MaterialPageRoute(
+        builder: (_) => AddReminderPage(deviceId: selectedDeviceId!),
+      ),
     );
     // Tidak perlu load manual, stream sudah otomatis update
   }
@@ -261,8 +307,14 @@ class _MainScaffoldState extends State<MainScaffold> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomePage(reminders: reminders, onProfileTap: _showProfileMenu),
-      const HistoryScreen(),
+      HomePage(
+        reminders: reminders,
+        selectedDeviceId: selectedDeviceId,
+        pairedDevices: pairedDevices,
+        onDeviceChanged: _onDeviceChanged,
+        onProfileTap: _showProfileMenu,
+      ),
+      HistoryScreen(deviceId: selectedDeviceId),
     ];
 
     return Scaffold(
@@ -344,13 +396,15 @@ class _MainScaffoldState extends State<MainScaffold> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _openAddReminder,
-        backgroundColor: const Color(0xFF2196F3),
-        foregroundColor: Colors.white,
-        elevation: 4,
-        child: const Icon(Icons.add, size: 28),
-      ),
+      floatingActionButton: selectedDeviceId != null
+          ? FloatingActionButton(
+              onPressed: _openAddReminder,
+              backgroundColor: const Color(0xFF2196F3),
+              foregroundColor: Colors.white,
+              elevation: 4,
+              child: const Icon(Icons.add, size: 28),
+            )
+          : null,
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
     );
   }

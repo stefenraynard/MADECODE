@@ -8,11 +8,60 @@ import 'auth_service.dart';
 class DatabaseService {
   static final FirebaseDatabase _db = FirebaseDatabase.instance;
 
+  static Stream<List<String>> get pairedDevicesStream {
+    final uid = AuthService.currentUid;
+    if (uid == null) return Stream.value([]);
+    return _db.ref('users/$uid/devices').onValue.map((event) {
+      if (event.snapshot.value == null || event.snapshot.value is! Map) return [];
+      final raw = event.snapshot.value as Map;
+      return raw.keys.map((key) => key.toString()).toList();
+    });
+  }
+
+  static Future<bool> pairDevice(String code) async {
+    final uid = AuthService.currentUid;
+    if (uid == null) return false;
+
+    final upperCode = code.trim().toUpperCase();
+    final snapshot = await _db.ref('devices').get();
+    if (!snapshot.exists || snapshot.value == null) return false;
+
+    final devices = snapshot.value as Map;
+    String? matchedDeviceId;
+
+    for (final entry in devices.entries) {
+      final deviceId = entry.key.toString();
+      final val = entry.value;
+      if (val is Map) {
+        final pairingCode = val['pairingCode']?.toString().toUpperCase();
+        if (pairingCode == upperCode || deviceId.toUpperCase().endsWith(upperCode)) {
+          final owner = val['ownerUID']?.toString();
+          if (owner == null || owner.isEmpty || owner == 'null' || owner == uid) {
+            matchedDeviceId = deviceId;
+            break;
+          }
+        }
+      }
+    }
+
+    if (matchedDeviceId != null) {
+      await _db.ref('devices/$matchedDeviceId/ownerUID').set(uid);
+      await _db.ref('users/$uid/devices/$matchedDeviceId').set(true);
+      return true;
+    }
+
+    return false;
+  }
+
+  static Future<void> unpairDevice(String deviceId) async {
+    final uid = AuthService.currentUid;
+    if (uid == null) return;
+    await _db.ref('devices/$deviceId/ownerUID').set('null');
+    await _db.ref('users/$uid/devices/$deviceId').remove();
+  }
+
   /// Stream data sensor real-time dari jam tangan.
-  ///
-  /// Data asli tetap di /sensor_data, tetapi /overrides/fall bisa memaksa
-  /// status fall untuk kebutuhan demo atau kendali dari Firebase Console.
-  static Stream<Map<String, dynamic>> get sensorStream {
+  static Stream<Map<String, dynamic>> sensorStream(String deviceId) {
     late StreamController<Map<String, dynamic>> controller;
     StreamSubscription<DatabaseEvent>? sensorSubscription;
     StreamSubscription<DatabaseEvent>? overrideSubscription;
@@ -31,14 +80,19 @@ class DatabaseService {
 
     controller = StreamController<Map<String, dynamic>>.broadcast(
       onListen: () {
-        sensorSubscription = _db.ref('sensor_data').onValue.listen((event) {
+        final uid = AuthService.currentUid ?? 'anonymous';
+        sensorSubscription = _db
+            .ref('users/$uid/devices_data/$deviceId/sensor_data')
+            .onValue
+            .listen((event) {
           sensorData = _parseSensorSnapshot(event.snapshot.value);
           emit();
         });
 
-        overrideSubscription = _db.ref('overrides/fall').onValue.listen((
-          event,
-        ) {
+        overrideSubscription = _db
+            .ref('users/$uid/devices_data/$deviceId/overrides/fall')
+            .onValue
+            .listen((event) {
           fallOverride = _parseFallOverride(event.snapshot.value);
           emit();
         });
@@ -52,36 +106,39 @@ class DatabaseService {
     return controller.stream;
   }
 
-  /// Path yang dibaca jam untuk override fall:
-  /// /overrides/fall dan /watch_commands/fall_alert.
-  static Future<void> setFallOverride(bool detected) async {
+  /// Path yang dibaca jam untuk override fall.
+  static Future<void> setFallOverride(String deviceId, bool detected) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final uid = AuthService.currentUid ?? 'anonymous';
+    final basePath = 'users/$uid/devices_data/$deviceId';
 
     await _db.ref().update({
-      'overrides/fall/enabled': true,
-      'overrides/fall/value': detected,
-      'overrides/fall/updatedAt': ServerValue.timestamp,
-      'overrides/fall/updatedBy': uid,
-      'overrides/fall/nonce': now,
-      'sensor_data/fall': detected,
-      'sensor_data/override': true,
-      'sensor_data/updatedAt': ServerValue.timestamp,
-      'watch_commands/fall_alert/active': detected,
-      'watch_commands/fall_alert/type': 'fall_alert',
-      'watch_commands/fall_alert/detected': detected,
-      'watch_commands/fall_alert/message': detected
-          ? 'Jatuh terdeteksi'
-          : 'Status aman',
-      'watch_commands/fall_alert/updatedAt': ServerValue.timestamp,
-      'watch_commands/fall_alert/updatedBy': uid,
-      'watch_commands/fall_alert/nonce': now,
+      '$basePath/overrides/fall/enabled': true,
+      '$basePath/overrides/fall/value': detected,
+      '$basePath/overrides/fall/updatedAt': ServerValue.timestamp,
+      '$basePath/overrides/fall/updatedBy': uid,
+      '$basePath/overrides/fall/nonce': now,
+      '$basePath/sensor_data/fall': detected,
+      '$basePath/sensor_data/override': true,
+      '$basePath/sensor_data/updatedAt': ServerValue.timestamp,
+      '$basePath/watch_commands/fall_alert/active': detected,
+      '$basePath/watch_commands/fall_alert/type': 'fall_alert',
+      '$basePath/watch_commands/fall_alert/detected': detected,
+      '$basePath/watch_commands/fall_alert/message':
+          detected ? 'Jatuh terdeteksi' : 'Status aman',
+      '$basePath/watch_commands/fall_alert/updatedAt': ServerValue.timestamp,
+      '$basePath/watch_commands/fall_alert/updatedBy': uid,
+      '$basePath/watch_commands/fall_alert/nonce': now,
     });
   }
 
-  /// Ambil riwayat data sensor dari /history.
-  static Stream<List<Map<String, dynamic>>> get historyStream {
-    return _db.ref('history').onValue.map((event) {
+  /// Ambil riwayat data sensor.
+  static Stream<List<Map<String, dynamic>>> historyStream(String deviceId) {
+    final uid = AuthService.currentUid ?? 'anonymous';
+    return _db
+        .ref('users/$uid/devices_data/$deviceId/history')
+        .onValue
+        .map((event) {
       if (event.snapshot.value == null) return [];
 
       final raw = event.snapshot.value as Map;
@@ -108,15 +165,15 @@ class DatabaseService {
     });
   }
 
-  static DatabaseReference _remindersRef() {
+  static DatabaseReference _remindersRef(String deviceId) {
     final uid = AuthService.currentUid;
     if (uid == null) throw Exception('User belum login');
-    return _db.ref('users/$uid/reminders');
+    return _db.ref('users/$uid/devices_data/$deviceId/reminders');
   }
 
   /// Stream daftar reminder user yang sedang login.
-  static Stream<List<ReminderModel>> get remindersStream {
-    return _remindersRef().onValue.map((event) {
+  static Stream<List<ReminderModel>> remindersStream(String deviceId) {
+    return _remindersRef(deviceId).onValue.map((event) {
       if (event.snapshot.value == null) return [];
 
       final raw = event.snapshot.value as Map;
@@ -143,9 +200,11 @@ class DatabaseService {
 
   /// Mirror jadwal reminder ke Firebase supaya jam bisa membaca jadwal obat.
   static Future<void> syncMedicineScheduleForWatch(
+    String deviceId,
     List<ReminderModel> reminders,
   ) async {
     final uid = AuthService.currentUid ?? 'anonymous';
+    final basePath = 'users/$uid/devices_data/$deviceId';
     final schedule = <String, dynamic>{};
 
     for (var i = 0; i < reminders.length; i++) {
@@ -164,10 +223,10 @@ class DatabaseService {
     }
 
     await _db
-        .ref('overrides/medicine_reminder/schedule')
+        .ref('$basePath/overrides/medicine_reminder/schedule')
         .set(schedule.isEmpty ? null : schedule);
 
-    await _db.ref('overrides/medicine_reminder').update({
+    await _db.ref('$basePath/overrides/medicine_reminder').update({
       'enabled': reminders.isNotEmpty,
       'updatedAt': ServerValue.timestamp,
       'updatedBy': uid,
@@ -176,11 +235,13 @@ class DatabaseService {
 
   /// Kirim perintah reminder obat aktif ke Firebase untuk dibaca jam.
   static Future<void> triggerMedicineReminderOverride(
+    String deviceId,
     ReminderModel reminder, {
     String source = 'app',
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final uid = AuthService.currentUid ?? 'anonymous';
+    final basePath = 'users/$uid/devices_data/$deviceId';
     final activePayload = {
       'active': true,
       'type': 'medicine_reminder',
@@ -198,16 +259,16 @@ class DatabaseService {
     final updates = <String, Object?>{};
 
     activePayload.forEach((key, value) {
-      updates['overrides/medicine_reminder/active/$key'] = value;
-      updates['watch_commands/medicine_reminder/$key'] = value;
+      updates['$basePath/overrides/medicine_reminder/active/$key'] = value;
+      updates['$basePath/watch_commands/medicine_reminder/$key'] = value;
     });
 
     await _db.ref().update(updates);
   }
 
   /// Tambah reminder baru.
-  static Future<void> addReminder(ReminderModel reminder) async {
-    final ref = _remindersRef().push();
+  static Future<void> addReminder(String deviceId, ReminderModel reminder) async {
+    final ref = _remindersRef(deviceId).push();
     await ref.set({
       'medicine': reminder.medicine,
       'time': reminder.time,
@@ -217,13 +278,13 @@ class DatabaseService {
   }
 
   /// Hapus reminder berdasarkan ID.
-  static Future<void> deleteReminder(String id) async {
-    await _remindersRef().child(id).remove();
+  static Future<void> deleteReminder(String deviceId, String id) async {
+    await _remindersRef(deviceId).child(id).remove();
   }
 
   /// Update reminder.
-  static Future<void> updateReminder(ReminderModel reminder) async {
-    await _remindersRef().child(reminder.id).update({
+  static Future<void> updateReminder(String deviceId, ReminderModel reminder) async {
+    await _remindersRef(deviceId).child(reminder.id).update({
       'medicine': reminder.medicine,
       'time': reminder.time,
       'days': reminder.days,

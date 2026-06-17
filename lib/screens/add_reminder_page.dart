@@ -3,7 +3,8 @@ import '../models/reminder_model.dart';
 import '../providers/database_service.dart';
 
 class AddReminderPage extends StatefulWidget {
-  const AddReminderPage({super.key});
+  final String deviceId;
+  const AddReminderPage({super.key, required this.deviceId});
 
   @override
   State<AddReminderPage> createState() => _AddReminderPageState();
@@ -80,7 +81,7 @@ class _AddReminderPageState extends State<AddReminderPage> {
       );
 
       // Simpan ke Firebase RTDB per-user
-      await DatabaseService.addReminder(reminder);
+      await DatabaseService.addReminder(widget.deviceId, reminder);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
