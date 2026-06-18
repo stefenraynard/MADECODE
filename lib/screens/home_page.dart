@@ -32,6 +32,13 @@ class _HomePageState extends State<HomePage> {
   bool emergency = false;
   bool _wasFalling = false; // track state sebelumnya
   bool _overrideBusy = false;
+  double accelX = 0.0;
+  double accelY = 0.0;
+  double accelZ = 0.0;
+  double accelMagnitude = 1.0;
+  double gyroX = 0.0;
+  double gyroY = 0.0;
+  double gyroZ = 0.0;
   StreamSubscription<Map<String, dynamic>>? _sensorSubscription;
 
   @override
@@ -56,6 +63,13 @@ class _HomePageState extends State<HomePage> {
           spo2 = 0;
           emergency = false;
           _wasFalling = false;
+          accelX = 0.0;
+          accelY = 0.0;
+          accelZ = 0.0;
+          accelMagnitude = 1.0;
+          gyroX = 0.0;
+          gyroY = 0.0;
+          gyroZ = 0.0;
         });
       }
     }
@@ -80,6 +94,13 @@ class _HomePageState extends State<HomePage> {
         bpm = data['bpm'] as int;
         spo2 = data['spo2'] as int;
         emergency = newFall;
+        accelX = (data['accel_x'] ?? 0.0) as double;
+        accelY = (data['accel_y'] ?? 0.0) as double;
+        accelZ = (data['accel_z'] ?? 0.0) as double;
+        accelMagnitude = (data['accel_magnitude'] ?? 1.0) as double;
+        gyroX = (data['gyro_x'] ?? 0.0) as double;
+        gyroY = (data['gyro_y'] ?? 0.0) as double;
+        gyroZ = (data['gyro_z'] ?? 0.0) as double;
       });
 
       // Trigger notifikasi HANYA saat status berubah dari aman → jatuh
@@ -650,6 +671,8 @@ class _HomePageState extends State<HomePage> {
             // Fall Alarm Card
             _buildFallAlarmCard(),
             const SizedBox(height: 12),
+            _buildIMUDiagnosticCard(),
+            const SizedBox(height: 12),
             _buildFirebaseOverrideControls(),
 
             const SizedBox(height: 20),
@@ -898,6 +921,126 @@ class _HomePageState extends State<HomePage> {
                 onPressed: _overrideBusy ? null : _testMedicineReminderToWatch,
                 icon: const Icon(Icons.watch_rounded, size: 18),
                 label: const Text('Tes obat ke jam'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIMUDiagnosticCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEDE7F6),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.sensors_rounded,
+                  color: Color(0xFF673AB7),
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Text(
+                'Sensor Diagnostik (BMI160)',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1A1A2E),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Akselerometer (g)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'X: ${accelX.toStringAsFixed(3)}\nY: ${accelY.toStringAsFixed(3)}\nZ: ${accelZ.toStringAsFixed(3)}',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        color: Color(0xFF1A1A2E),
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Total: ${accelMagnitude.toStringAsFixed(3)}g',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF673AB7),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 90,
+                color: const Color(0xFFE5E7EB),
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Giroskop (dps)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'X: ${gyroX.toStringAsFixed(2)}\nY: ${gyroY.toStringAsFixed(2)}\nZ: ${gyroZ.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        color: Color(0xFF1A1A2E),
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                ),
               ),
             ],
           ),

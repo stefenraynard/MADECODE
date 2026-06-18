@@ -292,7 +292,18 @@ class DatabaseService {
   }
 
   static Map<String, dynamic> _emptySensorData() {
-    return {'bpm': 0, 'spo2': 0, 'fall': false};
+    return {
+      'bpm': 0,
+      'spo2': 0,
+      'fall': false,
+      'accel_x': 0.0,
+      'accel_y': 0.0,
+      'accel_z': 0.0,
+      'accel_magnitude': 1.0,
+      'gyro_x': 0.0,
+      'gyro_y': 0.0,
+      'gyro_z': 0.0,
+    };
   }
 
   static Map<String, dynamic> _parseSensorSnapshot(Object? value) {
@@ -301,7 +312,14 @@ class DatabaseService {
     return {
       'bpm': _toInt(value['bpm']),
       'spo2': _toInt(value['spo2']),
-      'fall': _toBool(value['fall']),
+      'fall': _toBool(value['fall'] ?? value['fall_detected']),
+      'accel_x': _toDouble(value['accel_x']),
+      'accel_y': _toDouble(value['accel_y']),
+      'accel_z': _toDouble(value['accel_z']),
+      'accel_magnitude': _toDouble(value['accel_magnitude']),
+      'gyro_x': _toDouble(value['gyro_x']),
+      'gyro_y': _toDouble(value['gyro_y']),
+      'gyro_z': _toDouble(value['gyro_z']),
     };
   }
 
@@ -323,6 +341,13 @@ class DatabaseService {
     if (value is num) return value.toInt();
     if (value is String) return int.tryParse(value) ?? 0;
     return 0;
+  }
+
+  static double _toDouble(Object? value) {
+    if (value is double) return value;
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
   }
 
   static bool _toBool(Object? value) {
