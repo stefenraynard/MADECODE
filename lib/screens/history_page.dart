@@ -6,6 +6,86 @@ class HistoryScreen extends StatelessWidget {
   final String? deviceId;
   const HistoryScreen({super.key, required this.deviceId});
 
+  List<Map<String, dynamic>> _get5MinuteAverages(List<Map<String, dynamic>> rawData) {
+    if (rawData.isEmpty) return [];
+
+    final groups = <DateTime, List<Map<String, dynamic>>>{};
+    for (final entry in rawData) {
+      try {
+        final tsStr = entry['timestamp']?.toString();
+        if (tsStr == null) continue;
+        final dt = DateTime.parse(tsStr);
+        final key = DateTime(dt.year, dt.month, dt.day, dt.hour, (dt.minute / 5).floor() * 5);
+        groups.putIfAbsent(key, () => []).add(entry);
+      } catch (_) {}
+    }
+
+    final result = <Map<String, dynamic>>[];
+    groups.forEach((timeKey, entries) {
+      final bpms = entries.map((e) => e['bpm'] as int).where((b) => b > 0).toList();
+      final spo2s = entries.map((e) => e['spo2'] as int).where((s) => s > 0).toList();
+      final hasFall = entries.any((e) => e['fall'] == true);
+
+      final avgBpm = bpms.isEmpty ? 0 : (bpms.reduce((a, b) => a + b) / bpms.length).round();
+      final avgSpo2 = spo2s.isEmpty ? 0 : (spo2s.reduce((a, b) => a + b) / spo2s.length).round();
+
+      result.add({
+        'timestamp': timeKey.toIso8601String(),
+        'bpm': avgBpm,
+        'spo2': avgSpo2,
+        'fall': hasFall,
+      });
+    });
+
+    result.sort((a, b) => a['timestamp'].compareTo(b['timestamp']));
+    return result;
+  }
+
+  List<Map<String, dynamic>> _getHourlyAverages(List<Map<String, dynamic>> rawData) {
+    if (rawData.isEmpty) return [];
+
+    final groups = <DateTime, List<Map<String, dynamic>>>{};
+    for (final entry in rawData) {
+      try {
+        final tsStr = entry['timestamp']?.toString();
+        if (tsStr == null) continue;
+        final dt = DateTime.parse(tsStr);
+        final key = DateTime(dt.year, dt.month, dt.day, dt.hour, 0);
+        groups.putIfAbsent(key, () => []).add(entry);
+      } catch (_) {}
+    }
+
+    final result = <Map<String, dynamic>>[];
+    groups.forEach((timeKey, entries) {
+      final bpms = entries.map((e) => e['bpm'] as int).where((b) => b > 0).toList();
+      final spo2s = entries.map((e) => e['spo2'] as int).where((s) => s > 0).toList();
+      final hasFall = entries.any((e) => e['fall'] == true);
+
+      final avgBpm = bpms.isEmpty ? 0 : (bpms.reduce((a, b) => a + b) / bpms.length).round();
+      final minBpm = bpms.isEmpty ? 0 : bpms.reduce((a, b) => a < b ? a : b);
+      final maxBpm = bpms.isEmpty ? 0 : bpms.reduce((a, b) => a > b ? a : b);
+
+      final avgSpo2 = spo2s.isEmpty ? 0 : (spo2s.reduce((a, b) => a + b) / spo2s.length).round();
+      final minSpo2 = spo2s.isEmpty ? 0 : spo2s.reduce((a, b) => a < b ? a : b);
+      final maxSpo2 = spo2s.isEmpty ? 0 : spo2s.reduce((a, b) => a > b ? a : b);
+
+      result.add({
+        'timestamp': timeKey.toIso8601String(),
+        'avgBpm': avgBpm,
+        'minBpm': minBpm,
+        'maxBpm': maxBpm,
+        'avgSpo2': avgSpo2,
+        'minSpo2': minSpo2,
+        'maxSpo2': maxSpo2,
+        'fall': hasFall,
+      });
+    });
+
+    result.sort((a, b) => b['timestamp'].compareTo(a['timestamp']));
+    return result;
+  }
+
+
   String _formatTimestamp(dynamic ts) {
     if (ts == null) return '--:--';
     final str = ts.toString();
@@ -131,7 +211,17 @@ class HistoryScreen extends StatelessWidget {
           );
         }
 
-        final List<Map<String, dynamic>> historyData = snapshot.data ?? [];
+        final nowTime = DateTime.now();
+        final cutoff = nowTime.subtract(const Duration(hours: 24));
+        final List<Map<String, dynamic>> rawHistory = snapshot.data ?? [];
+        final List<Map<String, dynamic>> historyData = rawHistory.where((d) {
+          try {
+            final ts = DateTime.parse(d['timestamp'].toString());
+            return ts.isAfter(cutoff);
+          } catch (_) {
+            return true;
+          }
+        }).toList();
 
         int minBpm = 0;
         int maxBpm = 0;
@@ -149,7 +239,11 @@ class HistoryScreen extends StatelessWidget {
           }
         }
 
-        final chartData = historyData.take(10).toList().reversed.toList();
+        final grouped5Min = _get5MinuteAverages(historyData);
+        final chartData = grouped5Min.length > 10
+            ? grouped5Min.sublist(grouped5Min.length - 10)
+            : grouped5Min;
+        final hourlyData = _getHourlyAverages(historyData);
 
         return Scaffold(
           backgroundColor: const Color(0xFFF5F7FA),
@@ -486,12 +580,16 @@ class HistoryScreen extends StatelessWidget {
                       ListView.separated(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: historyData.length,
+                        itemCount: hourlyData.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
-                          final d = historyData[index];
-                          final int bpm = d['bpm'] as int;
-                          final int spo2 = d['spo2'] as int;
+                          final d = hourlyData[index];
+                          final int avgBpm = d['avgBpm'] as int;
+                          final int minBpmVal = d['minBpm'] as int;
+                          final int maxBpmVal = d['maxBpm'] as int;
+                          final int avgSpo2 = d['avgSpo2'] as int;
+                          final int minSpo2Val = d['minSpo2'] as int;
+                          final int maxSpo2Val = d['maxSpo2'] as int;
                           final String displayTime = _formatFullTimestamp(d['timestamp']);
                           return Container(
                             padding: const EdgeInsets.all(14),
@@ -507,6 +605,7 @@ class HistoryScreen extends StatelessWidget {
                               ],
                             ),
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -519,6 +618,7 @@ class HistoryScreen extends StatelessWidget {
                                   ),
                                   child: Text(
                                     displayTime,
+                                    textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
@@ -528,17 +628,18 @@ class HistoryScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       _buildStatItem(
                                         Icons.favorite_rounded,
-                                        '$bpm BPM',
+                                        'Avg BPM: $avgBpm (Min: $minBpmVal, Max: $maxBpmVal)',
                                         const Color(0xFFE53935),
                                       ),
+                                      const SizedBox(height: 6),
                                       _buildStatItem(
                                         Icons.air,
-                                        '$spo2% SpO₂',
+                                        'Avg SpO₂: $avgSpo2% (Min: $minSpo2Val, Max: $maxSpo2Val)',
                                         const Color(0xFF2196F3),
                                       ),
                                     ],

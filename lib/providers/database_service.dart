@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:firebase_database/firebase_database.dart';
 
 import '../models/reminder_model.dart';
@@ -72,9 +73,11 @@ class DatabaseService {
     void emit() {
       if (controller.isClosed) return;
 
+      final isFall = sensorData['fall'] == true ? true : (fallOverride ?? false);
+
       controller.add({
         ...sensorData,
-        'fall': fallOverride ?? sensorData['fall'] ?? false,
+        'fall': isFall,
       });
     }
 
@@ -135,13 +138,19 @@ class DatabaseService {
   /// Ambil riwayat data sensor.
   static Stream<List<Map<String, dynamic>>> historyStream(String deviceId) {
     final uid = AuthService.currentUid ?? 'anonymous';
+    final path = 'users/$uid/devices_data/$deviceId/history';
+    debugPrint('[HistoryStream] Listening path: $path');
     return _db
-        .ref('users/$uid/devices_data/$deviceId/history')
+        .ref(path)
         .onValue
         .map((event) {
-      if (event.snapshot.value == null) return [];
+      if (event.snapshot.value == null) {
+        debugPrint('[HistoryStream] Data kosong di path: $path');
+        return [];
+      }
 
       final raw = event.snapshot.value as Map;
+      debugPrint('[HistoryStream] Ditemukan ${raw.length} entries di path: $path');
       final list = <Map<String, dynamic>>[];
 
       raw.forEach((key, value) {
@@ -161,8 +170,62 @@ class DatabaseService {
             b['timestamp'].toString().compareTo(a['timestamp'].toString()),
       );
 
+      debugPrint('[HistoryStream] Parsed ${list.length} valid entries');
       return list;
     });
+  }
+
+  /// Simpan snapshot data sensor ke riwayat (history).
+  static Future<void> saveHistory(
+    String deviceId, {
+    required int bpm,
+    required int spo2,
+    required bool fall,
+  }) async {
+    final uid = AuthService.currentUid;
+    if (uid == null) return;
+
+    // Jangan simpan jika data belum valid
+    if (bpm <= 0 && spo2 <= 0) return;
+
+    final historyRef = _db.ref('users/$uid/devices_data/$deviceId/history');
+    final ref = historyRef.push();
+    await ref.set({
+      'bpm': bpm,
+      'spo2': spo2,
+      'fall': fall,
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+
+    // Bersihkan data riwayat yang lebih dari 24 jam
+    try {
+      final now = DateTime.now();
+      final cutoff = now.subtract(const Duration(hours: 24));
+      final snapshot = await historyRef.get();
+      if (snapshot.exists && snapshot.value is Map) {
+        final data = snapshot.value as Map;
+        final updates = <String, Object?>{};
+        data.forEach((key, val) {
+          if (val is Map) {
+            final tsStr = val['timestamp']?.toString();
+            if (tsStr != null) {
+              try {
+                final ts = DateTime.parse(tsStr);
+                if (ts.isBefore(cutoff)) {
+                  updates[key] = null;
+                }
+              } catch (_) {}
+            }
+          }
+        });
+        if (updates.isNotEmpty) {
+          await historyRef.update(updates);
+          debugPrint('[History Cleanup] Berhasil menghapus ${updates.length} entri lama (>24 jam)');
+        }
+      }
+    } catch (e) {
+      debugPrint('[History Cleanup] Error: $e');
+    }
   }
 
   static DatabaseReference _remindersRef(String deviceId) {
@@ -320,6 +383,7 @@ class DatabaseService {
       'gyro_x': _toDouble(value['gyro_x']),
       'gyro_y': _toDouble(value['gyro_y']),
       'gyro_z': _toDouble(value['gyro_z']),
+      'updatedAt': value['updatedAt'],
     };
   }
 
